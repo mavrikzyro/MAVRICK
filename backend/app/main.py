@@ -134,3 +134,97 @@ async def chat(body: ChatRequest):
             yield f"data: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(stream(), media_type="text/event-stream")
+
+# -------------------------------------------------------------------
+# MAVRICK WEB RESEARCH API
+# -------------------------------------------------------------------
+
+from .research import search_web
+
+
+class ResearchRequest(BaseModel):
+    query: str
+    max_results: int = 5
+
+
+@app.post("/api/research")
+async def research(body: ResearchRequest):
+    query = body.query.strip()
+
+    if not query:
+        raise HTTPException(
+            status_code=400,
+            detail="Search query cannot be empty."
+        )
+
+    if len(query) > 500:
+        raise HTTPException(
+            status_code=400,
+            detail="Search query is too long."
+        )
+
+    try:
+        results = await search_web(
+            query,
+            body.max_results
+        )
+
+        return {
+            "query": query,
+            "result_count": len(results),
+            "results": results
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Web search failed: {str(exc)}"
+        )
+
+# -------------------------------------------------------------------
+# MAVRICK WEBPAGE READER API
+# -------------------------------------------------------------------
+
+from .research import read_webpage
+
+
+class ReadWebpageRequest(BaseModel):
+    url: str
+
+
+@app.post("/api/research/read")
+async def research_read(body: ReadWebpageRequest):
+    url = body.url.strip()
+
+    if not url:
+        raise HTTPException(
+            status_code=400,
+            detail="Webpage URL cannot be empty."
+        )
+
+    if len(url) > 2048:
+        raise HTTPException(
+            status_code=400,
+            detail="Webpage URL is too long."
+        )
+
+    try:
+        return await read_webpage(url)
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
+
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not retrieve webpage: {str(exc)}"
+        )
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Webpage extraction failed: {str(exc)}"
+        )
