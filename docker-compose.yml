@@ -1,0 +1,24 @@
+services:
+  backend:
+    build: ./backend
+    container_name: mavrick-backend
+    restart: unless-stopped
+    environment:
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: qwen3:1.7b
+      DATABASE_PATH: /app/data/mavrick.db
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/app/data
+    expose:
+      - "8001"
+
+  frontend:
+    build: ./frontend
+    container_name: mavrick-frontend
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    depends_on:
+      - backend
