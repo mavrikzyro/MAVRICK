@@ -35,8 +35,26 @@ def connect_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             role TEXT NOT NULL,
             content TEXT NOT NULL,
+            session_id TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
+    """)
+
+    columns = [
+        row[1]
+        for row in conn.execute(
+            "PRAGMA table_info(messages)"
+        ).fetchall()
+    ]
+
+    if "session_id" not in columns:
+        conn.execute(
+            "ALTER TABLE messages ADD COLUMN session_id TEXT"
+        )
+
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_messages_session
+        ON messages(session_id, id)
     """)
 
     conn.commit()
@@ -45,6 +63,7 @@ def connect_db():
 
 class ChatRequest(BaseModel):
     message: str
+    session_id: str
 
 
 class ResearchRequest(BaseModel):
@@ -132,11 +151,17 @@ async def health():
 
 
 @app.get("/api/history")
-async def history():
+async def history(session_id: str):
     conn = connect_db()
 
     rows = conn.execute(
-        "SELECT role, content, created_at FROM messages ORDER BY id ASC"
+        """
+        SELECT role, content, created_at
+        FROM messages
+        WHERE session_id = ?
+        ORDER BY id ASC
+        """,
+        (session_id,),
     ).fetchall()
 
     conn.close()
@@ -152,16 +177,18 @@ async def history():
 
 
 @app.delete("/api/history")
-async def clear_history():
+async def clear_history(session_id: str):
     conn = connect_db()
 
-    conn.execute("DELETE FROM messages")
+    conn.execute(
+        "DELETE FROM messages WHERE session_id = ?",
+        (session_id,),
+    )
 
     conn.commit()
     conn.close()
 
     return {"ok": True}
-
 
 @app.post("/api/chat")
 async def chat(body: ChatRequest):
@@ -183,7 +210,14 @@ async def chat(body: ChatRequest):
     conn = connect_db()
 
     prior = conn.execute(
-        "SELECT role, content FROM messages ORDER BY id DESC LIMIT 12"
+        """
+        SELECT role, content
+        FROM messages
+        WHERE session_id = ?
+        ORDER BY id DESC
+        LIMIT 12
+        """,
+        (body.session_id,),
     ).fetchall()
 
     conn.close()
@@ -201,7 +235,11 @@ async def chat(body: ChatRequest):
                 "Never claim to have performed research unless evidence "
                 "was actually provided. "
                 "Never invent sources, URLs or facts. "
-                "Respond in the user's language. "
+                "Always respond in European Portuguese (Portugal), "
+                "unless the user explicitly requests another language. "
+                "Never use Spanish or Brazilian Portuguese by default. "
+                "Use natural Portuguese vocabulary and grammar from Portugal, "
+                "and address the user informally using 'tu'. "
                 "Be accurate, natural and transparent."
             ),
         }
@@ -344,14 +382,21 @@ async def chat(body: ChatRequest):
 
             conn = connect_db()
 
+           
             conn.execute(
-                "INSERT INTO messages(role, content) VALUES('user', ?)",
-                (message,),
+                """
+                INSERT INTO messages(role, content, session_id)
+                VALUES('user', ?, ?)
+                """,
+                (message, body.session_id),
             )
-
+            
             conn.execute(
-                "INSERT INTO messages(role, content) VALUES('assistant', ?)",
-                (full_answer,),
+                """
+                INSERT INTO messages(role, content, session_id)
+                VALUES('assistant', ?, ?)
+                """,
+                (full_answer, body.session_id),
             )
 
             conn.commit()
